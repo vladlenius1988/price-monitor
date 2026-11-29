@@ -21,6 +21,8 @@ files:
   - result-view.js
   - cross-store-barcode.js
   - cross-store-barcode-export.js
+  - client-catalog.js
+  - client-catalog-export.js
   - multi-store-search.js
   - monitoring-projects.js
   - monitoring-project-queue.js

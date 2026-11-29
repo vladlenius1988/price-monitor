@@ -21,6 +21,7 @@
         <button id="save-diagnostics" class="capabilities-button" type="button" title="Без пошукових запитів, товарів і цін">Зберегти діагностику</button>
         <button id="send-diagnostics" class="capabilities-button" type="button" title="Безпечно передати технічний звіт власнику">Надіслати діагностику</button>
         <button id="show-archive" class="capabilities-button" type="button">Архів перевірок</button>
+        <button id="show-client-catalog" class="capabilities-button" type="button">Каталог клієнта</button>
         <button id="show-multi-store-monitor" class="capabilities-button" type="button">Марка в кількох магазинах</button>
         <button id="show-barcode-monitor" class="capabilities-button" type="button">Штрихкод у всіх магазинах</button>
         <button id="show-change-report" class="capabilities-button" type="button">Зміни за магазинами</button>
@@ -291,6 +292,52 @@
     </div>
     <div id="pilot-empty" class="pilot-empty" hidden>Поки що немає завершених пошуків. Після першої перевірки статистика з’явиться автоматично.</div>
     <p id="pilot-status" class="pilot-status" aria-live="polite"></p>
+  </dialog>
+
+  <dialog id="client-catalog-dialog" class="capabilities-dialog catalog-dialog" aria-labelledby="client-catalog-title">
+    <div class="capabilities-heading">
+      <div><p class="eyebrow">Власний асортимент проти ринку</p><h2 id="client-catalog-title">Каталог клієнта</h2></div>
+      <form method="dialog"><button id="client-catalog-close" class="dialog-close" type="submit" aria-label="Закрити">×</button></form>
+    </div>
+    <p class="capabilities-intro">Завантажте Excel або CSV із власними SKU, EAN/GTIN, назвами та цінами. Price Monitor знайде доступні пропозиції в обраних магазинах, збереже частковий результат і чітко відділить точні відповідності від тих, які треба перевірити.</p>
+    <div class="catalog-toolbar">
+      <button id="client-catalog-import" class="primary-button" type="button">Імпортувати Excel / CSV</button>
+      <button id="client-catalog-template" class="compact-button" type="button">Зберегти шаблон</button>
+      <button id="client-catalog-clear" class="compact-button danger-button" type="button">Очистити каталог</button>
+      <span id="client-catalog-file">Файл ще не імпортовано</span>
+    </div>
+    <div id="client-catalog-import-errors" class="catalog-import-errors" hidden>
+      <strong id="client-catalog-import-error-count"></strong>
+      <ul id="client-catalog-import-error-list"></ul>
+    </div>
+    <div class="multi-store-options">
+      <strong>Де перевіряти</strong>
+      <div id="client-catalog-store-picker" class="store-picker"></div>
+      <label class="catalog-mode">Режим<select id="client-catalog-mode"><option value="fast">Швидко</option><option value="detailed">Детально</option></select></label>
+      <small>MAKEUP використає EAN/GTIN напряму. Інші магазини шукають за назвою; такі відповідності не стануть «точними», доки код не підтверджено або користувач не натисне «Підтвердити».</small>
+    </div>
+    <div class="catalog-actions">
+      <button id="client-catalog-start" class="primary-button" type="button" disabled>Перевірити каталог</button>
+      <button id="client-catalog-cancel" class="secondary-button" type="button" hidden>Зупинити й зберегти</button>
+      <button id="client-catalog-export" class="excel-button" type="button" disabled>Експорт порівняння в Excel</button>
+      <select id="client-catalog-filter" aria-label="Фільтр результатів">
+        <option value="all">Усі результати</option><option value="review">Потрібна перевірка</option>
+        <option value="exact">Точні / підтверджені</option><option value="problems">Не знайдено / помилки</option>
+      </select>
+    </div>
+    <div class="barcode-monitor-status-row" aria-live="polite">
+      <span id="client-catalog-spinner" class="spinner" hidden aria-hidden="true"></span>
+      <span id="client-catalog-status">Імпортуйте каталог або відкрийте раніше збережений.</span>
+    </div>
+    <div id="client-catalog-summary" class="catalog-summary" hidden></div>
+    <div id="client-catalog-empty" class="barcode-monitor-empty">Після імпорту тут з’являться товари клієнта.</div>
+    <div id="client-catalog-table-wrap" class="barcode-monitor-table-wrap" hidden>
+      <table class="barcode-monitor-table catalog-table">
+        <thead><tr><th>SKU / EAN</th><th>Товар клієнта</th><th>Наша ціна / РРЦ</th><th>Магазин</th><th>Відповідність</th><th>Ціна конкурента</th><th>Різниця</th><th>Дія</th></tr></thead>
+        <tbody id="client-catalog-rows"></tbody>
+      </table>
+    </div>
+    <div class="capabilities-footer"><form method="dialog"><button class="compact-button" type="submit">Закрити</button></form></div>
   </dialog>
 
   <dialog id="barcode-monitor-dialog" class="capabilities-dialog barcode-monitor-dialog" aria-labelledby="barcode-monitor-title">
@@ -679,6 +726,7 @@
   <script src="monitoring-projects.js"></script>
   <script src="monitoring-project-queue.js"></script>
   <script src="cross-store-barcode.js"></script>
+  <script src="client-catalog.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

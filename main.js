@@ -19,10 +19,12 @@ const { buildCrossStoreChangeReport, buildChangeReportWorkbook } = require('./ch
 const { buildCrossStoreBarcodeWorkbook } = require('./cross-store-barcode-export');
 const { buildMultiStoreLiveWorkbook } = require('./multi-store-live-export');
 const { buildMonitoringProjectQueueWorkbook } = require('./monitoring-project-queue-export');
+const { buildClientCatalogTemplate, buildClientCatalogWorkbook } = require('./client-catalog-export');
 const { DemoAccessStore } = require('./demo-access');
 const { LicensedAccessStore } = require('./license-access');
 const { DiagnosticEventStore, buildDiagnosticReport } = require('./diagnostic-report');
 const { parseDelimitedText, parseMonitoringProjectRows, spreadsheetRows } = require('./monitoring-project-import');
+const { parseClientCatalogRows } = require('./client-catalog');
 
 const requestedEdition = String(process.env.PRICE_MONITOR_EDITION || packageInfo.priceMonitorEdition || 'full');
 const APP_EDITION = ['demo', 'licensed'].includes(requestedEdition) ? requestedEdition : 'full';
@@ -858,6 +860,52 @@ function registerIpcHandlers() {
     });
     if (result.canceled || !result.filePath) return null;
     const buffer = await writeExcelFile(buildMonitoringProjectTemplate()).toBuffer();
+    await fs.promises.writeFile(result.filePath, buffer);
+    return result.filePath;
+  });
+
+  ipcMain.handle('catalog:import', async () => {
+    const selected = await dialog.showOpenDialog(mainWindow, {
+      title: 'Імпортувати каталог клієнта',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Excel або CSV', extensions: ['xlsx', 'csv'] },
+        { name: 'Excel', extensions: ['xlsx'] },
+        { name: 'CSV', extensions: ['csv'] },
+      ],
+    });
+    if (selected.canceled || !selected.filePaths[0]) return { canceled: true };
+    const filePath = selected.filePaths[0];
+    const file = await fs.promises.stat(filePath);
+    if (file.size > 10 * 1024 * 1024) throw new Error('Файл завеликий. Максимальний розмір — 10 МБ.');
+    const extension = path.extname(filePath).toLowerCase();
+    let rows;
+    if (extension === '.xlsx') rows = spreadsheetRows(await readExcelFile(filePath));
+    else if (extension === '.csv') rows = parseDelimitedText(await fs.promises.readFile(filePath, 'utf8'));
+    else throw new Error('Підтримуються лише файли XLSX і CSV.');
+    return { canceled: false, fileName: path.basename(filePath), ...parseClientCatalogRows(rows) };
+  });
+
+  ipcMain.handle('catalog:save-template', async () => {
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Зберегти шаблон каталогу клієнта',
+      defaultPath: 'Price-Monitor-шаблон-каталогу.xlsx',
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    const buffer = await writeExcelFile(buildClientCatalogTemplate()).toBuffer();
+    await fs.promises.writeFile(result.filePath, buffer);
+    return result.filePath;
+  });
+
+  ipcMain.handle('catalog:export', async (_event, payload = {}) => {
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Зберегти порівняння каталогу',
+      defaultPath: `price_monitor_catalog_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    const buffer = await writeExcelFile(buildClientCatalogWorkbook(payload)).toBuffer();
     await fs.promises.writeFile(result.filePath, buffer);
     return result.filePath;
   });

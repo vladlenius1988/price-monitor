@@ -171,6 +171,28 @@ const multiStoreMonitorStores = document.getElementById('multi-store-monitor-sto
 const multiStoreMonitorEmpty = document.getElementById('multi-store-monitor-empty');
 const multiStoreMonitorTableWrap = document.getElementById('multi-store-monitor-table-wrap');
 const multiStoreMonitorRows = document.getElementById('multi-store-monitor-rows');
+const showClientCatalogButton = document.getElementById('show-client-catalog');
+const clientCatalogDialog = document.getElementById('client-catalog-dialog');
+const clientCatalogClose = document.getElementById('client-catalog-close');
+const clientCatalogImport = document.getElementById('client-catalog-import');
+const clientCatalogTemplate = document.getElementById('client-catalog-template');
+const clientCatalogClear = document.getElementById('client-catalog-clear');
+const clientCatalogFile = document.getElementById('client-catalog-file');
+const clientCatalogImportErrors = document.getElementById('client-catalog-import-errors');
+const clientCatalogImportErrorCount = document.getElementById('client-catalog-import-error-count');
+const clientCatalogImportErrorList = document.getElementById('client-catalog-import-error-list');
+const clientCatalogStorePicker = document.getElementById('client-catalog-store-picker');
+const clientCatalogMode = document.getElementById('client-catalog-mode');
+const clientCatalogStart = document.getElementById('client-catalog-start');
+const clientCatalogCancel = document.getElementById('client-catalog-cancel');
+const clientCatalogExport = document.getElementById('client-catalog-export');
+const clientCatalogFilter = document.getElementById('client-catalog-filter');
+const clientCatalogSpinner = document.getElementById('client-catalog-spinner');
+const clientCatalogStatus = document.getElementById('client-catalog-status');
+const clientCatalogSummary = document.getElementById('client-catalog-summary');
+const clientCatalogEmpty = document.getElementById('client-catalog-empty');
+const clientCatalogTableWrap = document.getElementById('client-catalog-table-wrap');
+const clientCatalogRows = document.getElementById('client-catalog-rows');
 const monitoringProjectSelect = document.getElementById('monitor-project-select');
 const monitoringProjectName = document.getElementById('monitor-project-name');
 const monitoringProjectSchedule = document.getElementById('monitor-project-schedule');
@@ -264,6 +286,7 @@ const crossStoreBarcodeUtils = window.priceMonitorCrossStoreBarcode;
 const multiStoreSearchUtils = window.priceMonitorMultiStoreSearch;
 const monitoringProjectUtils = window.priceMonitorMonitoringProjects;
 const monitoringQueueUtils = window.priceMonitorMonitoringProjectQueue;
+const clientCatalogUtils = window.priceMonitorClientCatalog;
 const parserAvailable = Boolean(parserApi?.parseBrand && parserApi?.exportExcel && batchUtils?.runBrandBatch);
 const savedListsAvailable = Boolean(savedListUtils?.parseSavedLists && savedListUtils?.upsertSavedList);
 const searchHistoryAvailable = Boolean(searchHistoryUtils?.parseSearchHistory && searchHistoryUtils?.addSearchHistory);
@@ -277,6 +300,8 @@ const BARCODE_STORE_PREFERENCE_KEY = 'price-monitor:barcode-stores:v1';
 const MULTI_STORE_PREFERENCE_KEY = 'price-monitor:multi-stores:v1';
 const MONITORING_PROJECTS_STORAGE_KEY = 'price-monitor:monitoring-projects:v1';
 const MONITORING_PROJECT_QUEUE_STORAGE_KEY = 'price-monitor:monitoring-project-queue:v1';
+const CLIENT_CATALOG_STORAGE_KEY = 'price-monitor:client-catalog:v1';
+const CLIENT_CATALOG_PREFERENCE_KEY = 'price-monitor:client-catalog-preferences:v1';
 
 let suggestionTimer = null;
 let suggestionRequest = 0;
@@ -321,6 +346,10 @@ const multiStoreState = {
   reports: [],
   capturedAt: '',
   demoLimitReached: false,
+};
+const clientCatalogState = {
+  running: false, cancelled: false, currentStore: '', currentItem: 0, items: readClientCatalog(),
+  selectedStores: [], mode: 'fast', capturedAt: '', fileName: '',
 };
 
 let monitoringProjectTimer = null;
@@ -383,6 +412,7 @@ activationCodeInput.addEventListener('keydown', (event) => {
 });
 cancelButton.addEventListener('click', async () => {
   if (!parserAvailable) return showLaunchHint();
+  if (clientCatalogState.running) return cancelClientCatalogSearch();
   if (crossBarcodeState.running) return cancelCrossStoreBarcodeSearch();
   if (multiStoreState.running) return monitoringQueueRunning ? stopMonitoringProjectQueue() : cancelMultiStoreSearch();
   state.cancelRequested = true;
@@ -430,6 +460,20 @@ multiStoreMonitorRetry.addEventListener('click', retryMultiStoreErrors);
 multiStoreMonitorExport.addEventListener('click', exportMultiStoreResults);
 multiStoreMonitorMode.addEventListener('change', saveMultiStorePreferences);
 multiStoreMonitorStorePicker.addEventListener('change', saveMultiStorePreferences);
+showClientCatalogButton.addEventListener('click', openClientCatalog);
+clientCatalogImport.addEventListener('click', importClientCatalogFile);
+clientCatalogTemplate.addEventListener('click', saveClientCatalogTemplate);
+clientCatalogClear.addEventListener('click', clearClientCatalog);
+clientCatalogStart.addEventListener('click', startClientCatalogSearch);
+clientCatalogCancel.addEventListener('click', cancelClientCatalogSearch);
+clientCatalogExport.addEventListener('click', exportClientCatalogResults);
+clientCatalogFilter.addEventListener('change', renderClientCatalog);
+clientCatalogMode.addEventListener('change', saveClientCatalogPreferences);
+clientCatalogStorePicker.addEventListener('change', saveClientCatalogPreferences);
+clientCatalogRows.addEventListener('click', handleClientCatalogAction);
+clientCatalogDialog.addEventListener('cancel', (event) => {
+  if (clientCatalogState.running) event.preventDefault();
+});
 monitoringProjectSelect.addEventListener('change', renderMonitoringProjectSelection);
 monitoringProjectSchedule.addEventListener('change', () => {
   monitoringProjectTimeField.hidden = monitoringProjectSchedule.value !== 'daily';
@@ -528,11 +572,16 @@ window.addEventListener('unhandledrejection', () => recordDiagnosticEvent({ area
 renderSavedLists();
 renderSearchHistory();
 renderMonitoringProjects();
+renderClientCatalog();
 initializeMonitoringProjectQueueUi();
 initializeAppInfo().catch(() => {});
 
 if (parserAvailable) {
   parserApi.onProgress((progress) => {
+    if (clientCatalogState.running && progress.store === clientCatalogState.currentStore) {
+      setClientCatalogStatus(`${storeName(progress.store)} · ${progress.message || 'Триває перевірка…'}`, progress.phase === 'error' ? 'error' : 'loading');
+      return;
+    }
     if (multiStoreState.running && progress.store === multiStoreState.currentStore) {
       setMultiStoreStatus(`${storeName(progress.store)} · ${progress.message || 'Триває перевірка…'}`, progress.phase === 'error' ? 'error' : 'loading');
       return;
@@ -4302,6 +4351,7 @@ function setControlsBusy(busy) {
   showArchiveButton.disabled = busy;
   showBarcodeMonitorButton.disabled = busy;
   showMultiStoreMonitorButton.disabled = busy;
+  showClientCatalogButton.disabled = busy;
   showChangeReportButton.disabled = busy;
   saveDiagnosticsButton.disabled = busy;
   sendDiagnosticsButton.disabled = busy;
@@ -4319,6 +4369,385 @@ function setControlsBusy(busy) {
   saveCurrentListButton.disabled = busy;
   updateSavedListButtons();
   renderSearchHistory();
+}
+
+function readClientCatalog() {
+  if (!clientCatalogUtils?.sanitizeCatalogItems) return [];
+  try {
+    return clientCatalogUtils.sanitizeCatalogItems(JSON.parse(localStorage.getItem(CLIENT_CATALOG_STORAGE_KEY) || '[]'));
+  } catch (_error) {
+    return [];
+  }
+}
+
+function writeClientCatalog() {
+  try {
+    clientCatalogState.items = clientCatalogUtils.sanitizeCatalogItems(clientCatalogState.items);
+    localStorage.setItem(CLIENT_CATALOG_STORAGE_KEY, JSON.stringify(clientCatalogState.items));
+    return true;
+  } catch (_error) {
+    setClientCatalogStatus('Не вдалося зберегти каталог локально. Експортуйте наявний результат в Excel.', 'error');
+    return false;
+  }
+}
+
+function readClientCatalogPreferences() {
+  return readMonitorPreference(CLIENT_CATALOG_PREFERENCE_KEY, allowedMultiStoreIds(), 'fast');
+}
+
+function saveClientCatalogPreferences() {
+  if (!clientCatalogStorePicker) return;
+  const stores = selectedMonitorStores(clientCatalogStorePicker);
+  localStorage.setItem(CLIENT_CATALOG_PREFERENCE_KEY, JSON.stringify({ stores, mode: clientCatalogMode.value }));
+}
+
+function openClientCatalog() {
+  if (!clientCatalogUtils || typeof parserApi?.importClientCatalog !== 'function') {
+    setStatus('Каталог клієнта недоступний у цій збірці.', 'error');
+    return;
+  }
+  const preference = readClientCatalogPreferences();
+  renderMonitorStorePicker(clientCatalogStorePicker, preference.stores.length ? preference.stores : allowedMultiStoreIds());
+  clientCatalogMode.value = preference.mode;
+  renderClientCatalog();
+  if (!clientCatalogDialog.open) clientCatalogDialog.showModal();
+}
+
+async function importClientCatalogFile() {
+  if (clientCatalogState.running) return;
+  setClientCatalogStatus('Читаю файл і перевіряю рядки…', 'loading');
+  try {
+    const imported = await parserApi.importClientCatalog();
+    if (imported?.canceled) return setClientCatalogStatus('Імпорт скасовано.', 'idle');
+    clientCatalogState.items = clientCatalogUtils.mergeCatalogItems(clientCatalogState.items, imported.items);
+    clientCatalogState.fileName = imported.fileName || '';
+    writeClientCatalog();
+    renderClientCatalogImportMessages(imported);
+    renderClientCatalog();
+    const errors = Number(imported.invalidRows) || 0;
+    setClientCatalogStatus(
+      `Імпортовано ${imported.validRows || 0} ${ukPlural(imported.validRows, 'товар', 'товари', 'товарів')}${errors ? ` · пропущено ${errors}` : ''}. Раніше підтверджені відповідності збережено.`,
+      errors ? 'warning' : 'success',
+    );
+  } catch (error) {
+    setClientCatalogStatus(batchUtils.cleanParserError(error), 'error');
+  }
+}
+
+function renderClientCatalogImportMessages(imported = {}) {
+  const messages = [...(imported.errors || []), ...(imported.warnings || [])].slice(0, 30);
+  clientCatalogImportErrors.hidden = !messages.length;
+  clientCatalogImportErrorCount.textContent = messages.length ? `Зауваження до ${messages.length} ${ukPlural(messages.length, 'рядка', 'рядків', 'рядків')}` : '';
+  clientCatalogImportErrorList.replaceChildren(...messages.map((entry) => {
+    const item = document.createElement('li');
+    item.textContent = `Рядок ${entry.row}: ${entry.message}`;
+    return item;
+  }));
+}
+
+async function saveClientCatalogTemplate() {
+  try {
+    const filePath = await parserApi.saveClientCatalogTemplate();
+    setClientCatalogStatus(filePath ? `Шаблон збережено: ${filePath}` : 'Збереження шаблону скасовано.', filePath ? 'success' : 'idle');
+  } catch (error) {
+    setClientCatalogStatus(batchUtils.cleanParserError(error), 'error');
+  }
+}
+
+function clearClientCatalog() {
+  if (clientCatalogState.running || !clientCatalogState.items.length) return;
+  if (!window.confirm('Очистити імпортований каталог і всі збережені відповідності? Цю дію не можна скасувати.')) return;
+  clientCatalogState.items = [];
+  clientCatalogState.fileName = '';
+  localStorage.removeItem(CLIENT_CATALOG_STORAGE_KEY);
+  renderClientCatalogImportMessages();
+  renderClientCatalog();
+  setClientCatalogStatus('Каталог очищено.', 'idle');
+}
+
+async function startClientCatalogSearch() {
+  if (state.parsing || clientCatalogState.running || !clientCatalogState.items.length) return;
+  const stores = selectedMonitorStores(clientCatalogStorePicker);
+  if (!stores.length) return setClientCatalogStatus('Оберіть хоча б один магазин.', 'error');
+  const parseCalls = stores.length * clientCatalogState.items.length;
+  if (!validateMultiStoreDemoCalls(stores, clientCatalogState.items.length, setClientCatalogStatus)) return;
+  let searchAccess = { allowed: true, token: '', status: accessStatus };
+  if (typeof parserApi?.beginSearchAccess === 'function') {
+    searchAccess = await parserApi.beginSearchAccess(stores[0], parseCalls).catch(() => null);
+    if (searchAccess?.status) updateAccessUi(searchAccess.status);
+  }
+  if (!searchAccess?.allowed) return setClientCatalogStatus(accessDeniedMessage(searchAccess?.reason, searchAccess?.status), 'error');
+  const accessToken = String(searchAccess.token || '');
+  Object.assign(clientCatalogState, {
+    running: true, cancelled: false, currentStore: '', currentItem: 0,
+    selectedStores: [...stores], mode: clientCatalogMode.value, capturedAt: new Date().toISOString(),
+  });
+  state.parsing = true;
+  state.cancelRequested = false;
+  setControlsBusy(true);
+  setClientCatalogBusy(true);
+  const startedAt = Date.now();
+  let completed = 0;
+  try {
+    const orderedStores = [...stores].sort((left, right) => {
+      if (left === 'makeup') return -1;
+      if (right === 'makeup') return 1;
+      return stores.indexOf(left) - stores.indexOf(right);
+    });
+    for (let itemIndex = 0; itemIndex < clientCatalogState.items.length; itemIndex += 1) {
+      if (clientCatalogState.cancelled) break;
+      clientCatalogState.currentItem = itemIndex;
+      const item = clientCatalogState.items[itemIndex];
+      let reference = clientCatalogUtils.buildCatalogReference(item);
+      for (const store of orderedStores) {
+        if (clientCatalogState.cancelled) break;
+        clientCatalogState.currentStore = store;
+        const query = store === 'makeup' && reference.barcode
+          ? reference.barcode
+          : crossStoreBarcodeUtils.buildProductSearchQuery(reference);
+        setClientCatalogStatus(`Товар ${itemIndex + 1} із ${clientCatalogState.items.length} · ${storeName(store)} · ${item.name || item.barcode}…`, 'loading');
+        if (!query) {
+          item.matches[store] = clientCatalogUtils.sanitizeMatch({ status: 'missing', statusLabel: 'Потрібна назва товару', checkedAt: new Date().toISOString() });
+          writeClientCatalog();
+          completed += 1;
+          continue;
+        }
+        const callStartedAt = Date.now();
+        try {
+          const exactBarcodeSearch = store === 'makeup' && Boolean(reference.barcode);
+          const options = multiStoreSearchUtils.searchOptions(store, clientCatalogState.mode, { barcodeReference: exactBarcodeSearch });
+          const response = await parserApi.parseBrand(store, query, {
+            accessToken, ...options, productSearch: !exactBarcodeSearch, productSearchBrand: reference.brand,
+            recoveryQuery: `Каталог · ${item.sku || item.barcode || item.name}`,
+          });
+          const candidates = crossStoreBarcodeUtils.selectCandidateMatches(reference, response?.products, {
+            store, storeLabel: storeName(store), limit: 8, minimumScore: 0.4,
+          });
+          const candidate = candidates[0];
+          if (!candidate) {
+            item.matches[store] = clientCatalogUtils.sanitizeMatch({ status: 'missing', statusLabel: 'Доступний товар не знайдено', query, checkedAt: new Date().toISOString() });
+          } else {
+            const previous = item.matches?.[store];
+            const status = candidate.matchType === 'exact_barcode' ? 'exact'
+              : previous?.status === 'confirmed' && previous.url && previous.url === candidate.url ? 'confirmed'
+                : candidate.matchScore >= 0.68 ? 'probable' : 'review';
+            item.matches[store] = clientCatalogUtils.sanitizeMatch({
+              ...candidate, status, statusLabel: candidate.matchLabel, query, checkedAt: new Date().toISOString(),
+            });
+            if (candidate.matchType === 'exact_barcode') {
+              if (!item.name) item.name = candidate.name || '';
+              if (!item.brand) item.brand = candidate.brand || '';
+              if (!item.variant) item.variant = candidate.variant || '';
+              reference = clientCatalogUtils.buildCatalogReference(item);
+            }
+          }
+          parserApi.reportSearchTelemetry?.({
+            store, outcome: 'success', durationMs: Date.now() - callStartedAt,
+            productCount: candidate ? 1 : 0, errorCode: '',
+          }).catch(() => {});
+        } catch (error) {
+          item.matches[store] = clientCatalogUtils.sanitizeMatch({
+            status: 'error', statusLabel: 'Не вдалося перевірити', query,
+            checkedAt: new Date().toISOString(), error: batchUtils.cleanParserError(error),
+          });
+          parserApi.reportSearchTelemetry?.({
+            store, outcome: clientCatalogState.cancelled ? 'cancelled' : 'error',
+            durationMs: Date.now() - callStartedAt, productCount: 0,
+            errorCode: clientCatalogState.cancelled ? 'user_cancelled' : classifyTelemetryError(error),
+          }).catch(() => {});
+        }
+        completed += 1;
+        writeClientCatalog();
+        renderClientCatalog();
+      }
+    }
+    if (clientCatalogState.cancelled) {
+      setClientCatalogStatus(`Пошук зупинено. Збережено ${completed} із ${parseCalls} перевірок — їх уже можна експортувати.`, 'warning');
+    } else {
+      setClientCatalogStatus(`Готово: виконано ${completed} ${ukPlural(completed, 'перевірку', 'перевірки', 'перевірок')}. Ймовірні збіги залишено на підтвердження.`, 'success');
+    }
+  } catch (error) {
+    if (!clientCatalogState.cancelled) setClientCatalogStatus(batchUtils.cleanParserError(error), 'error');
+  } finally {
+    if (accessToken && typeof parserApi?.finishSearchAccess === 'function') {
+      const finished = await parserApi.finishSearchAccess(accessToken).catch(() => null);
+      if (finished?.status) updateAccessUi(finished.status);
+    }
+    if (pilotStatisticsEnabled && typeof parserApi?.recordPilotSearch === 'function') {
+      const matched = clientCatalogState.items.reduce((count, item) => count + stores.filter((store) => item.matches?.[store]?.name).length, 0);
+      parserApi.recordPilotSearch({
+        mode: 'catalog', stores, outcome: clientCatalogState.cancelled ? 'cancelled' : 'success',
+        durationMs: Date.now() - startedAt, productCount: matched,
+        brands: clientCatalogState.items.slice(0, 200).map((item) => ({ query: item.brand || item.name || item.barcode, brand: item.brand || '', outcome: 'success', productCount: 1 })),
+      }).catch(() => {});
+    }
+    clientCatalogState.running = false;
+    clientCatalogState.currentStore = '';
+    state.parsing = false;
+    state.cancelRequested = false;
+    setControlsBusy(false);
+    setClientCatalogBusy(false);
+    writeClientCatalog();
+    renderClientCatalog();
+  }
+}
+
+async function cancelClientCatalogSearch() {
+  if (!clientCatalogState.running) return;
+  clientCatalogState.cancelled = true;
+  state.cancelRequested = true;
+  clientCatalogCancel.disabled = true;
+  cancelButton.disabled = true;
+  setClientCatalogStatus('Зупиняю поточний магазин. Усе вже знайдене залишиться в каталозі…', 'loading');
+  await parserApi.cancel().catch(() => {});
+}
+
+async function exportClientCatalogResults() {
+  if (!clientCatalogState.items.length) return;
+  clientCatalogExport.disabled = true;
+  setClientCatalogStatus('Формую Excel із підсумком, порівнянням і окремим листом для перевірки…', 'loading');
+  try {
+    const stores = selectedMonitorStores(clientCatalogStorePicker);
+    const filePath = await parserApi.exportClientCatalog({
+      items: clientCatalogState.items, selectedStores: stores.length ? stores : allowedMultiStoreIds(),
+      capturedAt: clientCatalogState.capturedAt,
+    });
+    setClientCatalogStatus(filePath ? `Excel збережено: ${filePath}` : 'Збереження скасовано.', filePath ? 'success' : 'idle');
+  } catch (error) {
+    setClientCatalogStatus(batchUtils.cleanParserError(error), 'error');
+  } finally {
+    renderClientCatalog();
+  }
+}
+
+function handleClientCatalogAction(event) {
+  const button = event.target.closest('button[data-catalog-action]');
+  if (!button || clientCatalogState.running) return;
+  const item = clientCatalogState.items.find((entry) => entry.key === button.dataset.itemKey);
+  const match = item?.matches?.[button.dataset.store];
+  if (!match) return;
+  match.status = button.dataset.catalogAction === 'confirm' ? 'confirmed' : 'rejected';
+  match.statusLabel = clientCatalogUtils.matchStatusLabel(match);
+  writeClientCatalog();
+  renderClientCatalog();
+}
+
+function renderClientCatalog() {
+  if (!clientCatalogRows) return;
+  const items = clientCatalogState.items || [];
+  const stores = clientCatalogState.selectedStores.length
+    ? clientCatalogState.selectedStores : selectedMonitorStores(clientCatalogStorePicker || document.createElement('div'));
+  const visibleStores = stores.length ? stores : allowedMultiStoreIds();
+  const filter = clientCatalogFilter?.value || 'all';
+  const rows = [];
+  const counts = { exact: 0, review: 0, problems: 0, pending: 0 };
+  for (const item of items) {
+    for (const store of visibleStores) {
+      const match = item.matches?.[store] || {};
+      const group = ['exact', 'confirmed'].includes(match.status) ? 'exact'
+        : ['probable', 'review'].includes(match.status) ? 'review'
+          : ['missing', 'error', 'rejected'].includes(match.status) ? 'problems' : 'pending';
+      counts[group] += 1;
+      if (filter !== 'all' && filter !== group) continue;
+      const comparison = clientCatalogUtils.compareCatalogPrice(item, match);
+      const row = document.createElement('tr');
+      const idCell = document.createElement('td');
+      idCell.textContent = item.sku || '—';
+      const barcode = document.createElement('small');
+      barcode.textContent = item.barcode || 'без EAN/GTIN';
+      idCell.append(barcode);
+      const itemCell = document.createElement('td');
+      itemCell.textContent = item.name || 'Назву буде уточнено';
+      const itemDetail = document.createElement('small');
+      itemDetail.textContent = [item.brand, item.variant].filter(Boolean).join(' · ') || '—';
+      itemCell.append(itemDetail);
+      const ownCell = document.createElement('td');
+      ownCell.textContent = `${formatCatalogMoney(item.ownPrice)} / ${formatCatalogMoney(item.rrp)}`;
+      const storeCell = document.createElement('td');
+      storeCell.textContent = storeName(store);
+      const matchCell = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = `catalog-status is-${match.status || 'pending'}`;
+      badge.textContent = clientCatalogUtils.matchStatusLabel(match);
+      matchCell.append(badge);
+      if (match.name) {
+        const link = document.createElement('a');
+        link.className = 'catalog-match-link';
+        link.href = match.url || '#';
+        link.target = '_blank';
+        link.rel = 'noreferrer';
+        link.textContent = match.name;
+        const detail = document.createElement('small');
+        detail.textContent = [match.variant, match.seller, `${Math.round((match.matchScore || 0) * 100)}%`].filter(Boolean).join(' · ');
+        matchCell.append(link, detail);
+      } else if (match.error) {
+        const detail = document.createElement('small');
+        detail.textContent = match.error;
+        matchCell.append(detail);
+      }
+      const competitorCell = document.createElement('td');
+      competitorCell.textContent = formatCatalogMoney(comparison.competitor);
+      const differenceCell = document.createElement('td');
+      differenceCell.textContent = comparison.ownDifference === null ? '—' : `${comparison.ownDifference > 0 ? '+' : ''}${comparison.ownDifference.toFixed(2)} грн`;
+      const actionCell = document.createElement('td');
+      actionCell.className = 'catalog-action-group';
+      if (match.name && !['exact', 'confirmed'].includes(match.status)) {
+        actionCell.append(catalogActionButton('Підтвердити', 'confirm', item.key, store));
+      }
+      if (match.name && match.status !== 'rejected' && match.status !== 'exact') {
+        actionCell.append(catalogActionButton('Відхилити', 'reject', item.key, store));
+      }
+      row.append(idCell, itemCell, ownCell, storeCell, matchCell, competitorCell, differenceCell, actionCell);
+      rows.push(row);
+    }
+  }
+  clientCatalogRows.replaceChildren(...rows);
+  clientCatalogFile.textContent = clientCatalogState.fileName || (items.length ? 'Збережений локальний каталог' : 'Файл ще не імпортовано');
+  clientCatalogEmpty.hidden = Boolean(items.length);
+  clientCatalogTableWrap.hidden = !items.length;
+  clientCatalogSummary.hidden = !items.length;
+  clientCatalogSummary.replaceChildren(...[
+    `${items.length} товарів`, `${counts.exact} точних / підтверджених`, `${counts.review} потребують перевірки`,
+    `${counts.problems} не знайдено / помилки`, `${counts.pending} ще не перевірено`,
+  ].map((text) => { const element = document.createElement('span'); element.textContent = text; return element; }));
+  clientCatalogStart.disabled = clientCatalogState.running || !items.length || isAccessBlocked();
+  clientCatalogExport.disabled = clientCatalogState.running || !items.length || !items.some((item) => Object.keys(item.matches || {}).length);
+  clientCatalogClear.disabled = clientCatalogState.running || !items.length;
+}
+
+function catalogActionButton(label, action, itemKey, store) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'compact-button';
+  button.textContent = label;
+  button.dataset.catalogAction = action;
+  button.dataset.itemKey = itemKey;
+  button.dataset.store = store;
+  return button;
+}
+
+function formatCatalogMoney(value) {
+  return value === null || value === undefined || !Number.isFinite(Number(value)) ? '—' : `${Number(value).toFixed(2)} грн`;
+}
+
+function setClientCatalogBusy(busy) {
+  clientCatalogImport.disabled = busy;
+  clientCatalogTemplate.disabled = busy;
+  clientCatalogClear.disabled = busy;
+  clientCatalogMode.disabled = busy;
+  clientCatalogFilter.disabled = busy;
+  clientCatalogStorePicker.querySelectorAll('input').forEach((input) => { input.disabled = busy; });
+  clientCatalogStart.hidden = busy;
+  clientCatalogCancel.hidden = !busy;
+  clientCatalogCancel.disabled = false;
+  clientCatalogClose.disabled = busy;
+  clientCatalogSpinner.hidden = !busy;
+  clientCatalogDialog.querySelectorAll('form[method="dialog"] button').forEach((button) => { button.disabled = busy; });
+}
+
+function setClientCatalogStatus(message, type = 'idle') {
+  clientCatalogStatus.textContent = message;
+  clientCatalogStatus.dataset.type = type;
 }
 
 function recordDiagnosticEvent(event) {
