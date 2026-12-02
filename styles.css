@@ -472,6 +472,23 @@ h2 { margin-bottom: 4px; font-size: 20px; }
 .catalog-dialog { width: min(1500px, calc(100vw - 32px)); }
 .catalog-toolbar, .catalog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 24px; }
 .catalog-toolbar span { color: #667085; font-size: 12px; }
+.catalog-mapping { margin: 12px 24px 16px; padding: 16px; border: 1px solid #b8c9dc; border-radius: 12px; background: #f8fbff; }
+.catalog-mapping-heading, .catalog-mapping-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.catalog-mapping-heading div { display: grid; gap: 4px; }
+.catalog-mapping-heading small, .catalog-mapping-actions small { color: #667085; }
+.catalog-mapping-state { padding: 6px 10px; border-radius: 999px; background: #e7f6ed; color: #157347; font-size: 12px; font-weight: 800; }
+.catalog-mapping-state.is-review { background: #fff4d6; color: #8a5a00; }
+.catalog-mapping-state.is-error { background: #fdebea; color: #b42318; }
+.catalog-mapping-table-wrap { margin: 12px 0; max-height: 310px; overflow: auto; border: 1px solid #dbe3ed; border-radius: 10px; background: #fff; }
+.catalog-mapping-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.catalog-mapping-table th, .catalog-mapping-table td { padding: 9px 10px; border-bottom: 1px solid #e8edf3; text-align: left; vertical-align: top; }
+.catalog-mapping-table th { position: sticky; top: 0; z-index: 1; background: #eef3f8; color: #344054; }
+.catalog-mapping-table select { width: 100%; min-width: 190px; min-height: 34px; border: 1px solid #cfd6e2; border-radius: 7px; background: #fff; padding: 0 8px; }
+.catalog-mapping-samples { display: block; max-width: 420px; color: #667085; overflow-wrap: anywhere; }
+.catalog-mapping-confidence { font-weight: 800; white-space: nowrap; }
+.catalog-mapping-confidence.is-high { color: #157347; }
+.catalog-mapping-confidence.is-medium { color: #9a6700; }
+.catalog-mapping-confidence.is-none { color: #667085; }
 .catalog-mode { display: inline-flex; align-items: center; gap: 8px; color: #344054; font-size: 12px; font-weight: 700; }
 .catalog-mode select, .catalog-actions select { min-height: 36px; border: 1px solid #cfd6e2; border-radius: 8px; background: #fff; padding: 0 10px; }
 .catalog-import-errors { margin: 10px 24px; padding: 12px 15px; border: 1px solid #f1b9b5; border-radius: 10px; background: #fff5f4; color: #8f241d; }

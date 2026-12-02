@@ -178,6 +178,12 @@ const clientCatalogImport = document.getElementById('client-catalog-import');
 const clientCatalogTemplate = document.getElementById('client-catalog-template');
 const clientCatalogClear = document.getElementById('client-catalog-clear');
 const clientCatalogFile = document.getElementById('client-catalog-file');
+const clientCatalogMapping = document.getElementById('client-catalog-mapping');
+const clientCatalogMappingSummary = document.getElementById('client-catalog-mapping-summary');
+const clientCatalogMappingState = document.getElementById('client-catalog-mapping-state');
+const clientCatalogMappingRows = document.getElementById('client-catalog-mapping-rows');
+const clientCatalogConfirmImport = document.getElementById('client-catalog-confirm-import');
+const clientCatalogCancelImport = document.getElementById('client-catalog-cancel-import');
 const clientCatalogImportErrors = document.getElementById('client-catalog-import-errors');
 const clientCatalogImportErrorCount = document.getElementById('client-catalog-import-error-count');
 const clientCatalogImportErrorList = document.getElementById('client-catalog-import-error-list');
@@ -349,7 +355,7 @@ const multiStoreState = {
 };
 const clientCatalogState = {
   running: false, cancelled: false, currentStore: '', currentItem: 0, items: readClientCatalog(),
-  selectedStores: [], mode: 'fast', capturedAt: '', fileName: '',
+  selectedStores: [], mode: 'fast', capturedAt: '', fileName: '', pendingImport: null,
 };
 
 let monitoringProjectTimer = null;
@@ -464,6 +470,9 @@ showClientCatalogButton.addEventListener('click', openClientCatalog);
 clientCatalogImport.addEventListener('click', importClientCatalogFile);
 clientCatalogTemplate.addEventListener('click', saveClientCatalogTemplate);
 clientCatalogClear.addEventListener('click', clearClientCatalog);
+clientCatalogConfirmImport.addEventListener('click', confirmClientCatalogImport);
+clientCatalogCancelImport.addEventListener('click', cancelClientCatalogImport);
+clientCatalogMappingRows.addEventListener('change', handleClientCatalogMappingChange);
 clientCatalogStart.addEventListener('click', startClientCatalogSearch);
 clientCatalogCancel.addEventListener('click', cancelClientCatalogSearch);
 clientCatalogExport.addEventListener('click', exportClientCatalogResults);
@@ -4419,19 +4428,98 @@ async function importClientCatalogFile() {
   try {
     const imported = await parserApi.importClientCatalog();
     if (imported?.canceled) return setClientCatalogStatus('Імпорт скасовано.', 'idle');
-    clientCatalogState.items = clientCatalogUtils.mergeCatalogItems(clientCatalogState.items, imported.items);
-    clientCatalogState.fileName = imported.fileName || '';
-    writeClientCatalog();
-    renderClientCatalogImportMessages(imported);
-    renderClientCatalog();
-    const errors = Number(imported.invalidRows) || 0;
-    setClientCatalogStatus(
-      `Імпортовано ${imported.validRows || 0} ${ukPlural(imported.validRows, 'товар', 'товари', 'товарів')}${errors ? ` · пропущено ${errors}` : ''}. Раніше підтверджені відповідності збережено.`,
-      errors ? 'warning' : 'success',
-    );
+    clientCatalogState.pendingImport = imported;
+    renderClientCatalogMapping(imported.analysis);
+    clientCatalogFile.textContent = imported.fileName || 'Обраний файл';
+    setClientCatalogStatus(imported.analysis?.message || 'Перевірте призначення колонок перед імпортом.', imported.analysis?.status === 'error' ? 'error' : 'warning');
   } catch (error) {
     setClientCatalogStatus(batchUtils.cleanParserError(error), 'error');
   }
+}
+
+function renderClientCatalogMapping(analysis = {}) {
+  const mapping = Array.isArray(analysis.mapping) ? analysis.mapping : [];
+  clientCatalogMapping.hidden = !mapping.length;
+  clientCatalogMappingSummary.textContent = mapping.length
+    ? `Заголовки знайдено в рядку ${analysis.headerRowNumber || 1}. Розпізнано ${analysis.recognizedCount || 0} із ${analysis.totalColumns || mapping.length} колонок.`
+    : '';
+  clientCatalogMappingState.className = `catalog-mapping-state is-${analysis.status || 'error'}`;
+  clientCatalogMappingState.textContent = analysis.status === 'ready' ? 'Можна імпортувати'
+    : analysis.status === 'review' ? 'Потрібна перевірка' : 'Потрібне уточнення';
+  clientCatalogMappingRows.replaceChildren(...mapping.map((entry) => {
+    const row = document.createElement('tr');
+    const headerCell = textCell(entry.header || `Колонка ${entry.index + 1}`);
+    const sampleCell = document.createElement('td');
+    const samples = document.createElement('span');
+    samples.className = 'catalog-mapping-samples';
+    samples.textContent = (entry.samples || []).join(' · ') || 'Порожньо';
+    sampleCell.append(samples);
+    const mappingCell = document.createElement('td');
+    const select = document.createElement('select');
+    select.dataset.columnIndex = String(entry.index);
+    const ignore = document.createElement('option');
+    ignore.value = '';
+    ignore.textContent = 'Не використовувати';
+    select.append(ignore, ...clientCatalogUtils.FIELD_ORDER.map((field) => {
+      const option = document.createElement('option');
+      option.value = field;
+      option.textContent = clientCatalogUtils.FIELD_LABELS[field];
+      return option;
+    }));
+    select.value = entry.field || '';
+    mappingCell.append(select);
+    const confidenceCell = document.createElement('td');
+    confidenceCell.className = `catalog-mapping-confidence ${entry.confidence >= 0.8 ? 'is-high' : entry.confidence ? 'is-medium' : 'is-none'}`;
+    confidenceCell.textContent = entry.confidence >= 0.8 ? 'Висока' : entry.confidence ? 'Перевірте' : 'Не визначено';
+    if (entry.reason) confidenceCell.title = entry.reason;
+    row.append(headerCell, sampleCell, mappingCell, confidenceCell);
+    return row;
+  }));
+  clientCatalogConfirmImport.disabled = !mapping.length;
+}
+
+function handleClientCatalogMappingChange(event) {
+  const select = event.target.closest('select[data-column-index]');
+  if (!select?.value) return;
+  clientCatalogMappingRows.querySelectorAll('select[data-column-index]').forEach((other) => {
+    if (other !== select && other.value === select.value) other.value = '';
+  });
+}
+
+function confirmClientCatalogImport() {
+  const pending = clientCatalogState.pendingImport;
+  if (!pending?.rows?.length) return;
+  const columns = {};
+  clientCatalogMappingRows.querySelectorAll('select[data-column-index]').forEach((select) => {
+    if (select.value) columns[select.value] = Number(select.dataset.columnIndex);
+  });
+  if (columns.barcode === undefined && columns.name === undefined) {
+    setClientCatalogStatus('Вкажіть колонку з назвою товару або EAN/GTIN.', 'error');
+    return;
+  }
+  const imported = clientCatalogUtils.parseClientCatalogRows(pending.rows, {
+    headerRow: pending.analysis?.headerRow || 0,
+    columns,
+  });
+  clientCatalogState.items = clientCatalogUtils.mergeCatalogItems(clientCatalogState.items, imported.items);
+  clientCatalogState.fileName = pending.fileName || '';
+  clientCatalogState.pendingImport = null;
+  clientCatalogMapping.hidden = true;
+  writeClientCatalog();
+  renderClientCatalogImportMessages(imported);
+  renderClientCatalog();
+  const errors = Number(imported.invalidRows) || 0;
+  setClientCatalogStatus(
+    `Імпортовано ${imported.validRows || 0} ${ukPlural(imported.validRows, 'товар', 'товари', 'товарів')}${errors ? ` · пропущено ${errors}` : ''}. Раніше підтверджені відповідності збережено.`,
+    errors ? 'warning' : 'success',
+  );
+}
+
+function cancelClientCatalogImport() {
+  clientCatalogState.pendingImport = null;
+  clientCatalogMapping.hidden = true;
+  clientCatalogFile.textContent = clientCatalogState.fileName || (clientCatalogState.items.length ? 'Збережений локальний каталог' : 'Файл ще не імпортовано');
+  setClientCatalogStatus('Імпорт скасовано. Попередній каталог не змінено.', 'idle');
 }
 
 function renderClientCatalogImportMessages(imported = {}) {
@@ -4459,6 +4547,8 @@ function clearClientCatalog() {
   if (!window.confirm('Очистити імпортований каталог і всі збережені відповідності? Цю дію не можна скасувати.')) return;
   clientCatalogState.items = [];
   clientCatalogState.fileName = '';
+  clientCatalogState.pendingImport = null;
+  clientCatalogMapping.hidden = true;
   localStorage.removeItem(CLIENT_CATALOG_STORAGE_KEY);
   renderClientCatalogImportMessages();
   renderClientCatalog();
@@ -4469,11 +4559,13 @@ async function startClientCatalogSearch() {
   if (state.parsing || clientCatalogState.running || !clientCatalogState.items.length) return;
   const stores = selectedMonitorStores(clientCatalogStorePicker);
   if (!stores.length) return setClientCatalogStatus('Оберіть хоча б один магазин.', 'error');
-  const parseCalls = stores.length * clientCatalogState.items.length;
-  if (!validateMultiStoreDemoCalls(stores, clientCatalogState.items.length, setClientCatalogStatus)) return;
+  const groups = clientCatalogUtils.buildCatalogSearchGroups(clientCatalogState.items);
+  const plannedCalls = stores.length * groups.length;
+  const itemChecks = stores.length * clientCatalogState.items.length;
+  if (!validateMultiStoreDemoCalls(stores, groups.length, setClientCatalogStatus)) return;
   let searchAccess = { allowed: true, token: '', status: accessStatus };
   if (typeof parserApi?.beginSearchAccess === 'function') {
-    searchAccess = await parserApi.beginSearchAccess(stores[0], parseCalls).catch(() => null);
+    searchAccess = await parserApi.beginSearchAccess(stores[0], plannedCalls).catch(() => null);
     if (searchAccess?.status) updateAccessUi(searchAccess.status);
   }
   if (!searchAccess?.allowed) return setClientCatalogStatus(accessDeniedMessage(searchAccess?.reason, searchAccess?.status), 'error');
@@ -4488,83 +4580,121 @@ async function startClientCatalogSearch() {
   setClientCatalogBusy(true);
   const startedAt = Date.now();
   let completed = 0;
+  let networkCalls = 0;
   try {
     const orderedStores = [...stores].sort((left, right) => {
       if (left === 'makeup') return -1;
       if (right === 'makeup') return 1;
       return stores.indexOf(left) - stores.indexOf(right);
     });
-    for (let itemIndex = 0; itemIndex < clientCatalogState.items.length; itemIndex += 1) {
+    for (const store of orderedStores) {
       if (clientCatalogState.cancelled) break;
-      clientCatalogState.currentItem = itemIndex;
-      const item = clientCatalogState.items[itemIndex];
-      let reference = clientCatalogUtils.buildCatalogReference(item);
-      for (const store of orderedStores) {
+      clientCatalogState.currentStore = store;
+      const fallbackIndexes = [];
+      for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
         if (clientCatalogState.cancelled) break;
-        clientCatalogState.currentStore = store;
-        const query = store === 'makeup' && reference.barcode
-          ? reference.barcode
-          : crossStoreBarcodeUtils.buildProductSearchQuery(reference);
-        setClientCatalogStatus(`Товар ${itemIndex + 1} із ${clientCatalogState.items.length} · ${storeName(store)} · ${item.name || item.barcode}…`, 'loading');
+        const group = groups[groupIndex];
+        const firstItem = clientCatalogState.items[group.itemIndexes[0]] || {};
+        const firstReference = clientCatalogUtils.buildCatalogReference(firstItem);
+        const exactSingle = group.type === 'item' && store === 'makeup' && Boolean(firstReference.barcode);
+        const query = exactSingle ? firstReference.barcode
+          : group.type === 'brand' ? group.query
+            : crossStoreBarcodeUtils.buildProductSearchQuery(firstReference);
+        setClientCatalogStatus(
+          `${storeName(store)} · група ${groupIndex + 1} із ${groups.length} · ${group.type === 'brand' ? `${group.query} (${group.itemIndexes.length} товарів)` : firstItem.name || firstItem.barcode}…`,
+          'loading',
+        );
         if (!query) {
-          item.matches[store] = clientCatalogUtils.sanitizeMatch({ status: 'missing', statusLabel: 'Потрібна назва товару', checkedAt: new Date().toISOString() });
-          writeClientCatalog();
-          completed += 1;
+          for (const itemIndex of group.itemIndexes) {
+            clientCatalogState.items[itemIndex].matches[store] = clientCatalogUtils.sanitizeMatch({ status: 'missing', statusLabel: 'Потрібна назва товару', checkedAt: new Date().toISOString() });
+            completed += 1;
+          }
           continue;
         }
         const callStartedAt = Date.now();
         try {
-          const exactBarcodeSearch = store === 'makeup' && Boolean(reference.barcode);
-          const options = multiStoreSearchUtils.searchOptions(store, clientCatalogState.mode, { barcodeReference: exactBarcodeSearch });
+          const options = multiStoreSearchUtils.searchOptions(store, clientCatalogState.mode, { barcodeReference: exactSingle });
+          if (group.type === 'brand' && store === 'makeup' && group.itemIndexes.some((index) => clientCatalogState.items[index]?.barcode)) {
+            options.includeBarcodes = true;
+          }
+          networkCalls += 1;
           const response = await parserApi.parseBrand(store, query, {
-            accessToken, ...options, productSearch: !exactBarcodeSearch, productSearchBrand: reference.brand,
-            recoveryQuery: `Каталог · ${item.sku || item.barcode || item.name}`,
+            accessToken, ...options, productSearch: group.type === 'item' && !exactSingle,
+            productSearchBrand: firstReference.brand,
+            recoveryQuery: `Каталог · ${group.type === 'brand' ? group.query : firstItem.sku || firstItem.barcode || firstItem.name}`,
           });
-          const candidates = crossStoreBarcodeUtils.selectCandidateMatches(reference, response?.products, {
-            store, storeLabel: storeName(store), limit: 8, minimumScore: 0.4,
-          });
-          const candidate = candidates[0];
-          if (!candidate) {
-            item.matches[store] = clientCatalogUtils.sanitizeMatch({ status: 'missing', statusLabel: 'Доступний товар не знайдено', query, checkedAt: new Date().toISOString() });
-          } else {
-            const previous = item.matches?.[store];
-            const status = candidate.matchType === 'exact_barcode' ? 'exact'
-              : previous?.status === 'confirmed' && previous.url && previous.url === candidate.url ? 'confirmed'
-                : candidate.matchScore >= 0.68 ? 'probable' : 'review';
-            item.matches[store] = clientCatalogUtils.sanitizeMatch({
-              ...candidate, status, statusLabel: candidate.matchLabel, query, checkedAt: new Date().toISOString(),
-            });
-            if (candidate.matchType === 'exact_barcode') {
-              if (!item.name) item.name = candidate.name || '';
-              if (!item.brand) item.brand = candidate.brand || '';
-              if (!item.variant) item.variant = candidate.variant || '';
-              reference = clientCatalogUtils.buildCatalogReference(item);
-            }
+          let found = 0;
+          for (const itemIndex of group.itemIndexes) {
+            clientCatalogState.currentItem = itemIndex;
+            const matched = applyClientCatalogCandidates(itemIndex, store, response?.products, query);
+            if (matched) found += 1;
+            else if (group.type === 'brand') fallbackIndexes.push(itemIndex);
+            completed += 1;
           }
           parserApi.reportSearchTelemetry?.({
             store, outcome: 'success', durationMs: Date.now() - callStartedAt,
-            productCount: candidate ? 1 : 0, errorCode: '',
+            productCount: found, errorCode: '',
           }).catch(() => {});
         } catch (error) {
-          item.matches[store] = clientCatalogUtils.sanitizeMatch({
-            status: 'error', statusLabel: 'Не вдалося перевірити', query,
-            checkedAt: new Date().toISOString(), error: batchUtils.cleanParserError(error),
-          });
+          for (const itemIndex of group.itemIndexes) {
+            clientCatalogState.items[itemIndex].matches[store] = clientCatalogUtils.sanitizeMatch({
+              status: 'error', statusLabel: 'Не вдалося перевірити', query,
+              checkedAt: new Date().toISOString(), error: batchUtils.cleanParserError(error),
+            });
+            completed += 1;
+          }
           parserApi.reportSearchTelemetry?.({
             store, outcome: clientCatalogState.cancelled ? 'cancelled' : 'error',
             durationMs: Date.now() - callStartedAt, productCount: 0,
             errorCode: clientCatalogState.cancelled ? 'user_cancelled' : classifyTelemetryError(error),
           }).catch(() => {});
         }
-        completed += 1;
+        writeClientCatalog();
+        renderClientCatalog();
+      }
+
+      for (let fallbackIndex = 0; fallbackIndex < fallbackIndexes.length; fallbackIndex += 1) {
+        if (clientCatalogState.cancelled) break;
+        const itemIndex = fallbackIndexes[fallbackIndex];
+        const item = clientCatalogState.items[itemIndex];
+        const reference = clientCatalogUtils.buildCatalogReference(item);
+        const query = store === 'makeup' && reference.barcode
+          ? reference.barcode : crossStoreBarcodeUtils.buildProductSearchQuery(reference);
+        if (!query) continue;
+        setClientCatalogStatus(
+          `${storeName(store)} · уточнюю ${fallbackIndex + 1} із ${fallbackIndexes.length} не знайдених позицій · ${item.name || item.barcode}…`,
+          'loading',
+        );
+        const callStartedAt = Date.now();
+        try {
+          const exactBarcodeSearch = store === 'makeup' && Boolean(reference.barcode);
+          networkCalls += 1;
+          const response = await parserApi.parseBrand(store, query, {
+            accessToken,
+            ...multiStoreSearchUtils.searchOptions(store, clientCatalogState.mode, { barcodeReference: exactBarcodeSearch }),
+            productSearch: !exactBarcodeSearch,
+            productSearchBrand: reference.brand,
+            recoveryQuery: `Каталог · уточнення · ${item.sku || item.barcode || item.name}`,
+          });
+          applyClientCatalogCandidates(itemIndex, store, response?.products, query);
+          parserApi.reportSearchTelemetry?.({
+            store, outcome: 'success', durationMs: Date.now() - callStartedAt,
+            productCount: item.matches?.[store]?.name ? 1 : 0, errorCode: '',
+          }).catch(() => {});
+        } catch (error) {
+          item.matches[store] = clientCatalogUtils.sanitizeMatch({
+            status: 'error', statusLabel: 'Не вдалося уточнити', query,
+            checkedAt: new Date().toISOString(), error: batchUtils.cleanParserError(error),
+          });
+        }
         writeClientCatalog();
         renderClientCatalog();
       }
     }
     if (clientCatalogState.cancelled) {
-      setClientCatalogStatus(`Пошук зупинено. Збережено ${completed} із ${parseCalls} перевірок — їх уже можна експортувати.`, 'warning');
+      setClientCatalogStatus(`Пошук зупинено. Збережено ${completed} із ${itemChecks} перевірок. Виконано ${networkCalls} звернень до магазинів — результат уже можна експортувати.`, 'warning');
     } else {
-      setClientCatalogStatus(`Готово: виконано ${completed} ${ukPlural(completed, 'перевірку', 'перевірки', 'перевірок')}. Ймовірні збіги залишено на підтвердження.`, 'success');
+      setClientCatalogStatus(`Готово: перевірено ${completed} позицій через ${networkCalls} ${ukPlural(networkCalls, 'звернення', 'звернення', 'звернень')} до магазинів. Ймовірні збіги залишено на підтвердження.`, 'success');
     }
   } catch (error) {
     if (!clientCatalogState.cancelled) setClientCatalogStatus(batchUtils.cleanParserError(error), 'error');
@@ -4590,6 +4720,33 @@ async function startClientCatalogSearch() {
     writeClientCatalog();
     renderClientCatalog();
   }
+}
+
+function applyClientCatalogCandidates(itemIndex, store, products, query) {
+  const item = clientCatalogState.items[itemIndex];
+  const reference = clientCatalogUtils.buildCatalogReference(item);
+  const candidate = crossStoreBarcodeUtils.selectCandidateMatches(reference, products, {
+    store, storeLabel: storeName(store), limit: 8, minimumScore: 0.4,
+  })[0];
+  if (!candidate) {
+    item.matches[store] = clientCatalogUtils.sanitizeMatch({
+      status: 'missing', statusLabel: 'Доступний товар не знайдено', query, checkedAt: new Date().toISOString(),
+    });
+    return false;
+  }
+  const previous = item.matches?.[store];
+  const status = candidate.matchType === 'exact_barcode' ? 'exact'
+    : previous?.status === 'confirmed' && previous.url && previous.url === candidate.url ? 'confirmed'
+      : candidate.matchScore >= 0.68 ? 'probable' : 'review';
+  item.matches[store] = clientCatalogUtils.sanitizeMatch({
+    ...candidate, status, statusLabel: candidate.matchLabel, query, checkedAt: new Date().toISOString(),
+  });
+  if (candidate.matchType === 'exact_barcode') {
+    if (!item.name) item.name = candidate.name || '';
+    if (!item.brand) item.brand = candidate.brand || '';
+    if (!item.variant) item.variant = candidate.variant || '';
+  }
+  return true;
 }
 
 async function cancelClientCatalogSearch() {
@@ -4662,7 +4819,8 @@ function renderClientCatalog() {
       itemDetail.textContent = [item.brand, item.variant].filter(Boolean).join(' · ') || '—';
       itemCell.append(itemDetail);
       const ownCell = document.createElement('td');
-      ownCell.textContent = `${formatCatalogMoney(item.ownPrice)} / ${formatCatalogMoney(item.rrp)}`;
+      const ownPrice = clientCatalogUtils.effectiveOwnPrice(item);
+      ownCell.textContent = `${formatCatalogMoney(ownPrice)} / ${formatCatalogMoney(item.rrp)}`;
       const storeCell = document.createElement('td');
       storeCell.textContent = storeName(store);
       const matchCell = document.createElement('td');
@@ -4734,6 +4892,9 @@ function setClientCatalogBusy(busy) {
   clientCatalogImport.disabled = busy;
   clientCatalogTemplate.disabled = busy;
   clientCatalogClear.disabled = busy;
+  clientCatalogConfirmImport.disabled = busy || !clientCatalogState.pendingImport;
+  clientCatalogCancelImport.disabled = busy;
+  clientCatalogMappingRows.querySelectorAll('select').forEach((select) => { select.disabled = busy; });
   clientCatalogMode.disabled = busy;
   clientCatalogFilter.disabled = busy;
   clientCatalogStorePicker.querySelectorAll('input').forEach((input) => { input.disabled = busy; });

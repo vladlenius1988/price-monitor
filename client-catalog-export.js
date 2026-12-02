@@ -15,8 +15,9 @@ function buildClientCatalogWorkbook({ items, selectedStores, capturedAt } = {}) 
       const comparison = compareCatalogPrice(item, match);
       const status = matchStatusLabel(match);
       const row = [
-        item.sku, String(item.barcode || ''), item.name, item.brand, item.category, item.variant,
-        number(item.ownPrice), number(item.rrp), STORE_LABELS[store], status, percentage((Number(match.matchScore) || 0) * 100),
+        item.sku, String(item.barcode || ''), item.name, item.brand, item.category, item.subcategory, item.variant,
+        number(item.regularPrice), number(item.promoPrice), number(item.ownPrice), number(item.rrp),
+        STORE_LABELS[store], status, percentage((Number(match.matchScore) || 0) * 100),
         match.name || '', match.variant || '', match.seller || '', number(comparison.competitor),
         number(match.priceWithoutDiscount), number(comparison.ownDifference), percentage(comparison.ownDifferencePercent),
         comparison.position, number(comparison.rrpDifference), percentage(comparison.rrpDifferencePercent),
@@ -24,14 +25,15 @@ function buildClientCatalogWorkbook({ items, selectedStores, capturedAt } = {}) 
       ];
       rows.push(row);
       if (!['exact', 'confirmed'].includes(match.status)) {
-        reviewRows.push([...row.slice(0, 11), match.error || reviewReason(match.status), match.url || '']);
+        reviewRows.push([...row.slice(0, 14), match.error || reviewReason(match.status), match.url || '']);
       }
     }
   }
   const header = (value, color = '#112A46') => ({ value, fontWeight: 'bold', textColor: '#FFFFFF', backgroundColor: color, alignVertical: 'center' });
   const comparisonHeaders = [
-    'SKU / артикул', 'EAN/GTIN', 'Товар клієнта', 'Торгова марка', 'Категорія', 'Варіант клієнта',
-    'Наша ціна, грн', 'РРЦ, грн', 'Магазин', 'Точність відповідності', 'Схожість, %',
+    'SKU / артикул', 'EAN/GTIN', 'Товар клієнта', 'Торгова марка', 'Категорія', 'Підкатегорія', 'Варіант клієнта',
+    'Звичайна ціна клієнта, грн', 'Акційна ціна клієнта, грн', 'Поточна ціна клієнта, грн', 'РРЦ, грн',
+    'Магазин', 'Точність відповідності', 'Схожість, %',
     'Знайдений товар', 'Знайдений варіант', 'Продавець', 'Ціна конкурента, грн', 'Звичайна ціна конкурента, грн',
     'Наша ціна − ціна конкурента, грн', 'Наша ціна − ціна конкурента, %', 'Цінова позиція',
     'Ціна конкурента − РРЦ, грн', 'Ціна конкурента − РРЦ, %', 'В наявності', 'Перевірено (UTC)', 'Посилання',
@@ -58,13 +60,13 @@ function buildClientCatalogWorkbook({ items, selectedStores, capturedAt } = {}) 
     },
     {
       sheet: 'Порівняння', stickyRowsCount: 1,
-      columns: [18, 19, 55, 24, 25, 30, 18, 18, 16, 27, 16, 62, 32, 28, 20, 22, 25, 25, 22, 24, 24, 16, 24, 60].map((width) => ({ width })),
+      columns: [18, 19, 55, 24, 25, 25, 30, 20, 20, 20, 18, 16, 27, 16, 62, 32, 28, 20, 22, 25, 25, 22, 24, 24, 16, 24, 60].map((width) => ({ width })),
       data: [comparisonHeaders.map((value) => header(value)), ...rows],
     },
     {
       sheet: 'Потребує перевірки', stickyRowsCount: 1,
-      columns: [18, 19, 55, 24, 25, 30, 18, 18, 16, 27, 16, 55, 60].map((width) => ({ width })),
-      data: [[...comparisonHeaders.slice(0, 11), 'Причина / наступна дія', 'Посилання'].map((value) => header(value, '#9A6700')), ...reviewRows],
+      columns: [18, 19, 55, 24, 25, 25, 30, 20, 20, 20, 18, 16, 27, 16, 55, 60].map((width) => ({ width })),
+      data: [[...comparisonHeaders.slice(0, 14), 'Причина / наступна дія', 'Посилання'].map((value) => header(value, '#9A6700')), ...reviewRows],
     },
   ];
 }
@@ -74,10 +76,10 @@ function buildClientCatalogTemplate() {
   return [
     {
       sheet: 'Каталог', stickyRowsCount: 1,
-      columns: [20, 20, 62, 25, 32, 26, 18, 18].map((width) => ({ width })),
+      columns: [20, 20, 25, 62, 26, 26, 32, 18, 18, 18].map((width) => ({ width })),
       data: [
-        ['SKU / артикул', 'EAN/GTIN', 'Назва товару', 'Торгова марка', 'Варіант', 'Категорія', 'Наша ціна', 'РРЦ'].map((value) => header(value)),
-        ['SKU-001', '3600531609764', 'Туш для вій', 'Maybelline New York', 'Black, 9,5 мл', 'Макіяж', number(349), number(399)],
+        ['Код товару', 'Штрихкод', 'Торгова марка', 'Назва товару', 'Категорія', 'Підкатегорія', 'Варіант / відтінок / об’єм', 'Звичайна ціна', 'Акційна ціна', 'РРЦ'].map((value) => header(value)),
+        ['SKU-001', '3600531609764', 'Maybelline New York', 'Туш для вій', 'Макіяж', 'Туші для вій', 'Black, 9,5 мл', number(399), number(349), number(399)],
       ],
     },
     {
@@ -85,9 +87,12 @@ function buildClientCatalogTemplate() {
       data: [
         [header('Колонка'), header('Як заповнювати')],
         ['EAN/GTIN', 'Бажано заповнювати як текст. Програма перевіряє контрольну цифру й не вигадує код.'],
+        ['Код товару', 'Стабільний внутрішній SKU клієнта. Допомагає повернути результат до початкового рядка.'],
         ['Назва товару', 'Обов’язкова, якщо немає коректного EAN/GTIN. Чим точніша назва, тим надійніше зіставлення.'],
         ['Торгова марка', 'Бажано заповнювати: вона підвищує точність пошуку за назвою.'],
-        ['Наша ціна / РРЦ', 'Необов’язкові невід’ємні числа. Вони потрібні для автоматичного порівняння з конкурентом.'],
+        ['Звичайна / акційна ціна', 'Необов’язкові невід’ємні числа. Якщо є акційна ціна, саме вона вважається поточною.'],
+        ['Категорія / підкатегорія / варіант', 'Необов’язкові поля, що зберігають контекст клієнта та допомагають розрізняти схожі SKU.'],
+        ['РРЦ', 'Необов’язкова рекомендована роздрібна ціна для контролю відхилень.'],
         ['Ліміт', 'За один імпорт обробляються перші 200 заповнених рядків.'],
         ['Безпека', 'Точні збіги підтверджуються EAN/GTIN. Решта мають позначку «ймовірно» або «потрібна перевірка».'],
       ],

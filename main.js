@@ -883,7 +883,13 @@ function registerIpcHandlers() {
     if (extension === '.xlsx') rows = spreadsheetRows(await readExcelFile(filePath));
     else if (extension === '.csv') rows = parseDelimitedText(await fs.promises.readFile(filePath, 'utf8'));
     else throw new Error('Підтримуються лише файли XLSX і CSV.');
-    return { canceled: false, fileName: path.basename(filePath), ...parseClientCatalogRows(rows) };
+    const parsed = parseClientCatalogRows(rows);
+    return {
+      canceled: false,
+      fileName: path.basename(filePath),
+      rows: rows.slice(0, 2_050),
+      ...parsed,
+    };
   });
 
   ipcMain.handle('catalog:save-template', async () => {

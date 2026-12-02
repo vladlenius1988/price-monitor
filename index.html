@@ -306,6 +306,23 @@
       <button id="client-catalog-clear" class="compact-button danger-button" type="button">Очистити каталог</button>
       <span id="client-catalog-file">Файл ще не імпортовано</span>
     </div>
+    <section id="client-catalog-mapping" class="catalog-mapping" hidden>
+      <div class="catalog-mapping-heading">
+        <div><strong>Перевірте, як програма зрозуміла файл</strong><small id="client-catalog-mapping-summary"></small></div>
+        <span id="client-catalog-mapping-state" class="catalog-mapping-state"></span>
+      </div>
+      <div class="catalog-mapping-table-wrap">
+        <table class="catalog-mapping-table">
+          <thead><tr><th>Колонка у файлі</th><th>Зразок значень</th><th>Що це означає</th><th>Впевненість</th></tr></thead>
+          <tbody id="client-catalog-mapping-rows"></tbody>
+        </table>
+      </div>
+      <div class="catalog-mapping-actions">
+        <button id="client-catalog-confirm-import" class="primary-button" type="button">Підтвердити й імпортувати</button>
+        <button id="client-catalog-cancel-import" class="compact-button" type="button">Скасувати</button>
+        <small>Програма не почне пошук, доки ви не підтвердите відповідність колонок.</small>
+      </div>
+    </section>
     <div id="client-catalog-import-errors" class="catalog-import-errors" hidden>
       <strong id="client-catalog-import-error-count"></strong>
       <ul id="client-catalog-import-error-list"></ul>
