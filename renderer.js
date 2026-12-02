@@ -656,7 +656,7 @@ function updateAccessUi(status) {
   accessBanner.classList.toggle('is-blocked', !accessStatus.allowed);
   if (accessStatus.isLicensed) {
     licenseServerActions.hidden = !accessStatus.onlineConfigured;
-    document.title = 'Price Monitor Licensed';
+    document.title = accessStatus.onlineConfigured ? 'Price Monitor Online' : 'Price Monitor Licensed';
     accessBannerTitle.textContent = 'Ліцензійна версія';
     accessSummary.textContent = accessStatus.allowed
       ? `Оплачено до ${formatLicenseDate(accessStatus.paidUntil || accessStatus.expiresAt)}`
@@ -4628,7 +4628,7 @@ async function startClientCatalogSearch() {
             clientCatalogState.currentItem = itemIndex;
             const matched = applyClientCatalogCandidates(itemIndex, store, response?.products, query);
             if (matched) found += 1;
-            else if (group.type === 'brand') fallbackIndexes.push(itemIndex);
+            else if (group.type === 'brand' && store === 'makeup' && clientCatalogState.items[itemIndex]?.barcode) fallbackIndexes.push(itemIndex);
             completed += 1;
           }
           parserApi.reportSearchTelemetry?.({
@@ -4726,7 +4726,7 @@ function applyClientCatalogCandidates(itemIndex, store, products, query) {
   const item = clientCatalogState.items[itemIndex];
   const reference = clientCatalogUtils.buildCatalogReference(item);
   const candidate = crossStoreBarcodeUtils.selectCandidateMatches(reference, products, {
-    store, storeLabel: storeName(store), limit: 8, minimumScore: 0.4,
+    store, storeLabel: storeName(store), limit: 8, minimumScore: 0.4, includeUnavailable: true,
   })[0];
   if (!candidate) {
     item.matches[store] = clientCatalogUtils.sanitizeMatch({
@@ -4735,17 +4735,13 @@ function applyClientCatalogCandidates(itemIndex, store, products, query) {
     return false;
   }
   const previous = item.matches?.[store];
-  const status = candidate.matchType === 'exact_barcode' ? 'exact'
+  const status = candidate.available === false ? 'out_of_stock'
+    : candidate.matchType === 'exact_barcode' ? 'exact'
     : previous?.status === 'confirmed' && previous.url && previous.url === candidate.url ? 'confirmed'
       : candidate.matchScore >= 0.68 ? 'probable' : 'review';
   item.matches[store] = clientCatalogUtils.sanitizeMatch({
     ...candidate, status, statusLabel: candidate.matchLabel, query, checkedAt: new Date().toISOString(),
   });
-  if (candidate.matchType === 'exact_barcode') {
-    if (!item.name) item.name = candidate.name || '';
-    if (!item.brand) item.brand = candidate.brand || '';
-    if (!item.variant) item.variant = candidate.variant || '';
-  }
   return true;
 }
 
@@ -4780,6 +4776,7 @@ async function exportClientCatalogResults() {
 function handleClientCatalogAction(event) {
   const button = event.target.closest('button[data-catalog-action]');
   if (!button || clientCatalogState.running) return;
+  event.preventDefault();
   const item = clientCatalogState.items.find((entry) => entry.key === button.dataset.itemKey);
   const match = item?.matches?.[button.dataset.store];
   if (!match) return;
@@ -4787,6 +4784,10 @@ function handleClientCatalogAction(event) {
   match.statusLabel = clientCatalogUtils.matchStatusLabel(match);
   writeClientCatalog();
   renderClientCatalog();
+  setClientCatalogStatus(
+    button.dataset.catalogAction === 'confirm' ? 'Збіг підтверджено й збережено.' : 'Збіг відхилено й збережено.',
+    'success',
+  );
 }
 
 function renderClientCatalog() {
@@ -4803,7 +4804,7 @@ function renderClientCatalog() {
       const match = item.matches?.[store] || {};
       const group = ['exact', 'confirmed'].includes(match.status) ? 'exact'
         : ['probable', 'review'].includes(match.status) ? 'review'
-          : ['missing', 'error', 'rejected'].includes(match.status) ? 'problems' : 'pending';
+          : ['out_of_stock', 'missing', 'error', 'rejected'].includes(match.status) ? 'problems' : 'pending';
       counts[group] += 1;
       if (filter !== 'all' && filter !== group) continue;
       const comparison = clientCatalogUtils.compareCatalogPrice(item, match);
@@ -4849,10 +4850,8 @@ function renderClientCatalog() {
       differenceCell.textContent = comparison.ownDifference === null ? '—' : `${comparison.ownDifference > 0 ? '+' : ''}${comparison.ownDifference.toFixed(2)} грн`;
       const actionCell = document.createElement('td');
       actionCell.className = 'catalog-action-group';
-      if (match.name && !['exact', 'confirmed'].includes(match.status)) {
+      if (match.name && ['probable', 'review'].includes(match.status)) {
         actionCell.append(catalogActionButton('Підтвердити', 'confirm', item.key, store));
-      }
-      if (match.name && match.status !== 'rejected' && match.status !== 'exact') {
         actionCell.append(catalogActionButton('Відхилити', 'reject', item.key, store));
       }
       row.append(idCell, itemCell, ownCell, storeCell, matchCell, competitorCell, differenceCell, actionCell);

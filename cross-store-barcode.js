@@ -72,10 +72,12 @@
     return Math.max(0, Math.min(0.99, Math.round(score * 1000) / 1000));
   }
 
-  function selectCandidateMatches(reference, products, { store = '', storeLabel = '', limit = 8, minimumScore = 0.4 } = {}) {
+  function selectCandidateMatches(reference, products, {
+    store = '', storeLabel = '', limit = 8, minimumScore = 0.4, includeUnavailable = false,
+  } = {}) {
     const expectedBarcode = normalizeBarcode(reference?.barcode);
     return (Array.isArray(products) ? products : [])
-      .filter((product) => product && product.available !== false)
+      .filter((product) => product && (includeUnavailable || product.available !== false))
       .map((product) => {
         const exact = Boolean(expectedBarcode && normalizeBarcode(product.barcode) === expectedBarcode);
         const score = exact ? 1 : scoreProductMatch(reference, product);
@@ -93,7 +95,7 @@
         };
       })
       .filter((product) => product.matchType === 'exact_barcode' || product.matchScore >= minimumScore)
-      .sort((left, right) => right.matchScore - left.matchScore)
+      .sort((left, right) => right.matchScore - left.matchScore || Number(right.available !== false) - Number(left.available !== false))
       .slice(0, Math.max(1, Math.min(20, Number(limit) || 8)));
   }
 

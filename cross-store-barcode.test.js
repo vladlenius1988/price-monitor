@@ -42,6 +42,15 @@ test('marks only a matching verified barcode as exact', () => {
   assert.equal(selected[0].matchScore, 1);
 });
 
+test('can retain a matching unavailable product for catalog status reporting', () => {
+  const selected = selectCandidateMatches(reference, [{ ...reference, available: false }], {
+    store: 'makeup', storeLabel: 'MAKEUP', includeUnavailable: true,
+  });
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].available, false);
+  assert.equal(selected[0].matchType, 'exact_barcode');
+});
+
 test('builds a two-sheet Excel report that explains uncertain matches', async () => {
   const products = selectCandidateMatches(reference, [reference], { store: 'makeup', storeLabel: 'MAKEUP' });
   products.push(...selectCandidateMatches(reference, [{

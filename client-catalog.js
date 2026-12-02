@@ -185,7 +185,7 @@
   }
 
   function sanitizeMatch(match = {}) {
-    const statuses = ['exact', 'confirmed', 'probable', 'review', 'missing', 'error', 'rejected'];
+    const statuses = ['exact', 'confirmed', 'probable', 'review', 'out_of_stock', 'missing', 'error', 'rejected'];
     return {
       status: statuses.includes(match.status) ? match.status : 'review',
       statusLabel: clean(match.statusLabel, 180), name: clean(match.name, 300), brand: clean(match.brand, 120),
@@ -248,7 +248,7 @@
   function matchStatusLabel(match = {}) {
     return ({
       exact: 'Точно за EAN/GTIN', confirmed: 'Підтверджено вручну', probable: 'Ймовірний збіг', review: 'Потрібна перевірка',
-      missing: 'Не знайдено', error: 'Помилка перевірки', rejected: 'Відхилено вручну',
+      out_of_stock: 'Немає в наявності', missing: 'Немає в асортименті', error: 'Помилка перевірки', rejected: 'Відхилено вручну',
     })[match.status] || 'Ще не перевірено';
   }
 

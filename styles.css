@@ -501,6 +501,7 @@ h2 { margin-bottom: 4px; font-size: 20px; }
 .catalog-status { display: inline-flex; padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
 .catalog-status.is-exact, .catalog-status.is-confirmed { background: #e7f6ed; color: #157347; }
 .catalog-status.is-probable, .catalog-status.is-review { background: #fff4d6; color: #8a5a00; }
+.catalog-status.is-out_of_stock { background: #eef1f5; color: #475467; }
 .catalog-status.is-missing, .catalog-status.is-error, .catalog-status.is-rejected { background: #fdebea; color: #b42318; }
 #client-catalog-status[data-type="error"] { color: #b42318; }
 #client-catalog-status[data-type="success"] { color: #157347; }
